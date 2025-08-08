@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FitGenie - Workout Generator</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-100 flex flex-col items-center justify-center p-4 antialiased">
+
+    <div class="bg-white p-8 rounded-lg shadow-xl w-full max-w-2xl">
+        <h1 class="text-3xl font-bold text-gray-800 mb-6 text-center">
+            <span class="text-purple-600">Fit</span>Genie
+        </h1>
+        <p class="text-gray-600 text-center mb-8">
+            Tell me your fitness goal, and I'll generate a workout plan for you!
+        </p>
+
+        <div class="mb-6">
+            <label for="goalInput" class="block text-gray-700 text-sm font-semibold mb-2">
+                What's your fitness goal?
+            </label>
+            <input
+                type="text"
+                id="goalInput"
+                placeholder="e.g., build muscle, lose weight, improve cardio, full body"
+                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500 transition duration-200"
+            />
+        </div>
+
+        <button
+            id="generateButton"
+            class="w-full bg-purple-600 text-white py-3 px-6 rounded-md font-semibold text-lg hover:bg-purple-700 transition duration-300 ease-in-out transform hover:scale-105"
+        >
+            Generate Workout Plan
+        </button>
+
+        <div id="errorDisplay" class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-md mt-6 hidden" role="alert">
+            <!-- Error messages will be displayed here -->
+        </div>
+
+        <div id="workoutPlanContainer" class="mt-8 bg-purple-50 p-6 rounded-lg shadow-inner hidden">
+            <h2 class="text-2xl font-bold text-purple-800 mb-4">Your Workout Plan:</h2>
+            <div id="workoutPlanDisplay" class="prose max-w-none text-gray-700 leading-relaxed">
+                <!-- Workout plan will be displayed here -->
+            </div>
+            <button
+                id="speakButton"
+                class="mt-4 w-full bg-green-600 text-white py-2 px-4 rounded-md font-semibold hover:bg-green-700 transition duration-300 ease-in-out transform hover:scale-105"
+            >
+                Read Workout Plan Aloud
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const goalInput = document.getElementById('goalInput');
+        const generateButton = document.getElementById('generateButton');
+        const speakButton = document.getElementById('speakButton');
+        const errorDisplay = document.getElementById('errorDisplay');
+        const workoutPlanContainer = document.getElementById('workoutPlanContainer');
+        const workoutPlanDisplay = document.getElementById('workoutPlanDisplay');
+
+        // State variables
+        let currentWorkoutPlan = '';
+        let isLoading = false;
+
+        // --- Helper Functions for UI State Management ---
+        function setLoadingState(loading) {
+            isLoading = loading;
+            if (loading) {
+                generateButton.textContent = 'Generating...';
+                generateButton.disabled = true;
+                speakButton.disabled = true;
+                generateButton.classList.add('opacity-50', 'cursor-not-allowed');
+                speakButton.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                generateButton.textContent = 'Generate Workout Plan';
+                generateButton.disabled = false;
+                generateButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                // Only enable speak button if there's a workout plan
+                if (currentWorkoutPlan.trim()) {
+                    speakButton.disabled = false;
+                    speakButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            }
+        }
+
+        function displayError(message) {
+            errorDisplay.textContent = message;
+            errorDisplay.classList.remove('hidden');
+        }
+
+        function clearError() {
+            errorDisplay.textContent = '';
+            errorDisplay.classList.add('hidden');
+        }
+
+        function setWorkoutPlanContent(plan) {
+            currentWorkoutPlan = plan;
+            workoutPlanDisplay.innerHTML = plan.replace(/\n/g, '<br/>'); // Render newlines as breaks
+            if (plan.trim()) {
+                workoutPlanContainer.classList.remove('hidden');
+                speakButton.disabled = false;
+                speakButton.classList.remove('opacity-50', 'cursor-not-allowed');
+            } else {
+                workoutPlanContainer.classList.add('hidden');
+                speakButton.disabled = true;
+                speakButton.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // --- Audio Helper Functions (from previous React version, pure JS) ---
+        function base64ToArrayBuffer(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        function pcmToWav(pcmData, sampleRate) {
+            const numChannels = 1;
+            const bytesPerSample = 2;
+
+            const header = new ArrayBuffer(44);
+            const view = new DataView(header);
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + pcmData.byteLength, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
+            view.setUint16(32, numChannels * bytesPerSample, true);
+            view.setUint16(34, bytesPerSample * 8, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, pcmData.byteLength, true);
+
+            const blob = new Blob([header, pcmData], { type: 'audio/wav' });
+            return blob;
+        }
+
+        // --- Main Logic Functions ---
+        async function generateWorkout() {
+            const goal = goalInput.value.trim();
+            if (!goal) {
+                displayError("Please enter your fitness goal.");
+                return;
+            }
+
+            setLoadingState(true);
+            clearError();
+            setWorkoutPlanContent(''); // Clear previous plan
+
+            try {
+                const prompt = `Generate a detailed workout plan for someone who wants to ${goal}. Include exercises, sets, reps, and rest times. Provide a full week's plan if possible.`;
+                const chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+                const payload = { contents: chatHistory };
+
+                let response;
+                let retries = 0;
+                const maxRetries = 5;
+                const baseDelay = 1000;
+
+                while (retries < maxRetries) {
+                    try {
+                        const apiKey = ""; // API key provided by Canvas runtime
+                        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+                        response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (response.ok) {
+                            break;
+                        } else if (response.status === 429) {
+                            const delay = baseDelay * Math.pow(2, retries);
+                            console.warn(`Rate limit hit for text generation. Retrying in ${delay / 1000} ms...`);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            retries++;
+                        } else {
+                            throw new Error(`API error: ${response.status} ${response.statusText}`);
+                        }
+                    } catch (fetchError) {
+                        console.error("Fetch error during workout generation:", fetchError);
+                        const delay = baseDelay * Math.pow(2, retries);
+                        console.warn(`Network error during workout generation. Retrying in ${delay / 1000} ms...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        retries++;
+                        if (retries === maxRetries) {
+                            displayError("Failed to generate workout plan after multiple attempts. Please check your internet connection and try again.");
+                            return;
+                        }
+                    }
+                }
+
+                if (!response || !response.ok) {
+                    displayError('Failed to get a successful response from the workout generator. The service might be temporarily unavailable or there could be a network issue.');
+                    return;
+                }
+
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const text = result.candidates[0].content.parts[0].text;
+                    setWorkoutPlanContent(text);
+                } else {
+                    displayError('Could not generate a workout plan. The AI model returned an unexpected or empty response. Please try a different goal.');
+                }
+            } catch (err) {
+                console.error("An unexpected error occurred during workout generation:", err);
+                displayError(`An unexpected error occurred: ${err.message}. Please try again.`);
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        async function speakWorkout() {
+            if (!currentWorkoutPlan) {
+                displayError("Please generate a workout plan first before trying to speak it.");
+                return;
+            }
+
+            setLoadingState(true); // Re-use loading state for speak button
+            clearError();
+
+            try {
+                const payload = {
+                    contents: [{
+                        parts: [{ text: currentWorkoutPlan }]
+                    }],
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: { voiceName: "Kore" }
+                            }
+                        }
+                    },
+                    model: "gemini-2.5-flash-preview-tts"
+                };
+
+                let audioResponse;
+                let retries = 0;
+                const maxRetries = 5;
+                const baseDelay = 1000;
+
+                while (retries < maxRetries) {
+                    try {
+                        const apiKey = ""; // API key provided by Canvas runtime
+                        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+                        audioResponse = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (audioResponse.ok) {
+                            break;
+                        } else if (audioResponse.status === 429) {
+                            const delay = baseDelay * Math.pow(2, retries);
+                            console.warn(`Rate limit hit for TTS. Retrying in ${delay / 1000} ms...`);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            retries++;
+                        } else {
+                            throw new Error(`TTS API error: ${audioResponse.status} ${audioResponse.statusText}`);
+                        }
+                    } catch (fetchError) {
+                        console.error("Fetch error during TTS generation:", fetchError);
+                        const delay = baseDelay * Math.pow(2, retries);
+                        console.warn(`Network error during TTS generation. Retrying in ${delay / 1000} ms...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        retries++;
+                        if (retries === maxRetries) {
+                            displayError("Failed to generate speech after multiple attempts. Please check your internet connection and try again.");
+                            return;
+                        }
+                    }
+                }
+
+                if (!audioResponse || !audioResponse.ok) {
+                    displayError('Failed to get a successful response from the speech generator. The service might be temporarily unavailable or there could be a network issue.');
+                    return;
+                }
+
+                const audioResult = await audioResponse.json();
+                const part = audioResult?.candidates?.[0]?.content?.parts?.[0];
+                const audioData = part?.inlineData?.data;
+                const mimeType = part?.inlineData?.mimeType;
+
+                if (audioData && mimeType && mimeType.startsWith("audio/L16")) {
+                    const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                    const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 16000;
+
+                    const pcmData = base64ToArrayBuffer(audioData);
+                    const pcm16 = new Int16Array(pcmData);
+
+                    const wavBlob = pcmToWav(pcm16, sampleRate);
+                    const audioUrl = URL.createObjectURL(wavBlob);
+
+                    const audio = new Audio(audioUrl);
+                    audio.play().catch(e => {
+                        console.error("Error playing audio:", e);
+                        displayError("Could not play audio. Your browser might require a user gesture to play audio.");
+                    });
+                } else {
+                    displayError("Invalid audio data received or unexpected format from TTS. Could not play audio.");
+                }
+            } catch (err) {
+                console.error("An unexpected error occurred during audio playback:", err);
+                displayError(`Error speaking workout: ${err.message}. Please try again.`);
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        // --- Event Listeners ---
+        generateButton.addEventListener('click', generateWorkout);
+        speakButton.addEventListener('click', speakWorkout);
+
+        // Disable speak button initially as no plan is generated yet
+        speakButton.disabled = true;
+        speakButton.classList.add('opacity-50', 'cursor-not-allowed');
+
+        // Optional: Enable generate button only when there's text in the input
+        goalInput.addEventListener('input', () => {
+            generateButton.disabled = isLoading || !goalInput.value.trim();
+            if (generateButton.disabled) {
+                generateButton.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                generateButton.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        });
+
+    </script>
+</body>
+</html>
+
+
